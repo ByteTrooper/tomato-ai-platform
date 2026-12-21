@@ -70,3 +70,60 @@ has no row behind it, the report returns 409 and names the untraceable metric in
 a number nobody can account for. I proved it by deleting one row and watching the report refuse.
 It is a foreign-key check, not a model's opinion, which is the point: a number you cannot trace to
 code that ran is a rumour."
+
+## 8. What breaks first at 10x
+
+"The honest answer from the load test is the providers' free-tier quota, not the gateway. At 50
+concurrent streams the last provider tried answered 429 with the free-tier quota metric named in
+the body, and the fallback chain plus the breaker turned that into a clean refusal instead of a
+hang: 30 of 51 requests completed, 19 used the fallback provider. Underneath that, the gateway's
+own overhead was p50 6.8 s on the first run, and the per-phase timings on every trace showed why:
+two round trips to Postgres for the key and the budget, a pool with one warm connection so a
+burst paid for new connections, and a TLS handshake per outbound call. Fixing those three took
+the handler's own overhead to p50 35 ms. What is still not met is the p95 under 50 ms bar: the
+tail is connection setup on a single 0.1 CPU free instance, and the next step is pre-warming the
+pool and re-measuring at 50 concurrent on a day the provider quota has room. The README says the
+same thing, including that a judge should hold me to the better number when it exists."
+
+## 9. Shadow traffic, if asked how to switch models safely
+
+"A request can carry X-Tomato-Shadow with a candidate model. The caller gets the same answer at
+the same speed; the copy runs after the response is ready, and both answers, both latencies and a
+deterministic similarity score are stored. The console shows the last five comparisons and the
+mean. The score is difflib, not a model judging a model, so it can be re-derived. Its weakness is
+real: two correct answers phrased differently score low, which is why the excerpts sit next to the
+score and the score is a prompt to read them, not a verdict."
+
+## 10. Rehearsal: twenty minutes, one sitting
+
+Run it out loud twice before submitting. Camera and mic on, one attempt, so the first minute
+matters most.
+
+| time | what | what is on screen |
+| --- | --- | --- |
+| 0:00-1:30 | the problem in one sentence, what was built in one sentence, one number that shows it works | landing page |
+| 1:30-4:00 | ask the try-it box one real question; open the console; point at a trace with its timings | landing, console |
+| 4:00-5:00 | run the refund agent on order 4471 and say why the tools are the interesting part | /agent |
+| 5:00-9:00 | the four questions: where the hot path ends, how the breaker opens and closes, how the cache is stopped from serving a wrong answer, what breaks first at 10x | router.py, resilience.py, cache.py, README load section |
+| 9:00-13:00 | what broke and how it was fixed: the fastest policy that sorted by price, the embedding failure that failed a request, the per-request TLS client, the pool tail, the 502 from the sleeping instance, two retired model names | FAILURES.md |
+| 13:00-15:30 | where AI helped and where it did not, with the honest line about drafts versus decisions | AI_USAGE.md |
+| 15:30-18:00 | limits: one worker, per-process breaker, free-tier quota, string-similarity shadow score, and what I would do next | README known limitations |
+| 18:00-20:00 | stop talking, invite questions | |
+
+Things to say plainly if asked and not before: the free tier is the reason for the keep-warm
+pinger, both providers are free tier, and the load test is what exhausted gemini's daily quota,
+which is why the demo can fall back to groq.
+
+## 11. Three lines for the portal
+
+> Tomato is an LLM gateway: one OpenAI-compatible endpoint in front of two live providers, with
+> policy routing, fallback and a circuit breaker, per-team budgets and rate limits, a semantic
+> cache, PII redaction and topic guardrails, versioned prompts with eval runs that promote without
+> a deploy, async traces with p50/p95 and spend per team, and a refund agent that can only reach
+> models through the gateway.
+>
+> Live: https://tomato-ai-platform.onrender.com (console at /admin, agent at /agent), source:
+> https://github.com/ByteTrooper/tomato-ai-platform
+>
+> Built solo in the window. Decisions and the alternatives rejected are in docs/DECISIONS.md,
+> every failure hit on the way is in docs/FAILURES.md, and where AI helped is in docs/AI_USAGE.md.
