@@ -178,11 +178,10 @@ async def admin_home(token: str = Query(default="")):
            + _table(["dataset", "versions", "models", "status", "accuracy", "metric rows", "numbers"],
                     run_rows, "No eval runs yet. POST /v1/evals/runs starts one."))
 
-    body = ("<p class='muted'>" + note + "</p>" + cards +
-            "<h2>Teams (24h)</h2>"
-            "<table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th><th>tokens 24h</th>"
-            "<th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>"
-            if rows else _empty("No teams yet. Create one below and its key is shown once."))
+    teams_table = ("<table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th>"
+                   "<th>tokens 24h</th><th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>"
+                   if rows else _empty("No teams yet. Create one below and its key is shown once."))
+    body = ("<p class='muted'>" + note + "</p>" + cards + "<h2>Teams (24h)</h2>" + teams_table + ops)
 
     if read_only:
         return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section'>" + body + "</main>" + footer())
