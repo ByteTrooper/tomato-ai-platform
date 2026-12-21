@@ -3,11 +3,22 @@ services:
     name: tomato-ai-platform
     runtime: python
     plan: free
+    region: singapore
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
       - key: ENABLE_EVAL_HOOKS
         value: "true"
       - key: CACHE_ENABLED
         value: "true"
+      - key: INTERNAL_BASE_URL
+        value: "http://127.0.0.1:10000"

@@ -1,0 +1,74 @@
+"""Admin console: teams, keys, budgets, policies and spend, server rendered."""
+import html
+import uuid
+
+from fastapi import APIRouter, Form, Query
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from ..config import settings
+from ..db import pool
+
+router = APIRouter()
+
+CSS = ("body{font-family:system-ui,sans-serif;margin:24px;color:#1b1b1b}"
+       "table{border-collapse:collapse;width:100%;margin:12px 0}"
+       "th,td{border-bottom:1px solid #e5e5e5;padding:6px 8px;text-align:left;font-size:14px}"
+       "th{background:#fafafa;font-weight:600}h1{font-size:22px}h2{font-size:17px;margin-top:28px}"
+       "input,select{padding:5px;margin-right:6px;font-size:14px}"
+       "button{padding:5px 10px;font-size:14px;cursor:pointer}.muted{color:#666;font-size:13px}")
+
+
+def _page(title, body):
+    return ("<!doctype html><html><head><meta charset='utf-8'><title>" + html.escape(title) +
+            "</title><style>" + CSS + "</style></head><body><p class='muted'>Tomato AI Platform admin</p>"
+            "<h1>" + html.escape(title) + "</h1>" + body + "</body></html>")
+
+
+@router.get("/admin", response_class=HTMLResponse)
+async def admin_home(token: str = Query(default="")):
+    if token != settings.admin_token:
+        return HTMLResponse("<h1>Admin</h1><p>Append ?token=ADMIN_TOKEN to the URL.</p>", status_code=401)
+    teams = await pool().fetch("""
+        select t.id, t.name, t.rpm, t.budget_inr, t.policy,
+               coalesce(sum(s.cost_inr), 0) as spend_24h,
+               coalesce(sum(s.prompt_tokens + s.completion_tokens), 0) as tokens_24h
+        from teams t left join spend_ledger s on s.team_id = t.id and s.created_at >= now() - interval '24 hours'
+        group by t.id order by spend_24h desc limit 40
+    """)
+    rows = ""
+    for r in teams:
+        rows += ("<tr><td>" + html.escape(r["name"]) + "</td><td>" + str(r["rpm"]) + "</td><td>" +
+                 str(float(r["budget_inr"])) + "</td><td>" + html.escape(r["policy"]) + "</td><td>" +
+                 str(int(r["tokens_24h"])) + "</td><td>" + str(round(float(r["spend_24h"]), 4)) + "</td><td>" +
+                 "<form method='post' action='/admin/team/" + str(r["id"]) + "/policy?token=" + token + "'>" +
+                 "<select name='policy'><option>cheapest</option><option>fastest</option><option>quality</option>"
+                 "</select><button>set</button></form></td></tr>")
+    body = ("<h2>Teams (24h)</h2><table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th>"
+            "<th>tokens 24h</th><th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>"
+            "<h2>New team</h2><form method='post' action='/admin/teams?token=" + token + "'>"
+            "<input name='name' placeholder='team name' required>"
+            "<input name='rpm' placeholder='rpm' value='120' size='5'>"
+            "<input name='budget_inr' placeholder='budget INR' value='500' size='6'>"
+            "<select name='policy'><option>cheapest</option><option>fastest</option><option>quality</option></select>"
+            "<button>create team</button></form>")
+    return HTMLResponse(_page("Admin", body))
+
+
+@router.post("/admin/teams")
+async def admin_create_team(token: str = Query(default=""), name: str = Form(...), rpm: int = Form(120),
+                            budget_inr: float = Form(500), policy: str = Form("cheapest")):
+    if token != settings.admin_token:
+        return HTMLResponse("unauthorised", status_code=401)
+    from ..control.api import TeamIn, create_team
+    row, plain = await create_team(TeamIn(name=name, rpm=rpm, budget_inr=budget_inr, policy=policy))
+    body = ("<p>Team <b>" + html.escape(name) + "</b> created.</p><p>API key, shown once: <code>" +
+            html.escape(plain) + "</code></p><p><a href='/admin?token=" + token + "'>back</a></p>")
+    return HTMLResponse(_page("Team created", body))
+
+
+@router.post("/admin/team/{team_id}/policy")
+async def admin_set_policy(team_id: str, token: str = Query(default=""), policy: str = Form(...)):
+    if token != settings.admin_token:
+        return HTMLResponse("unauthorised", status_code=401)
+    await pool().execute("update teams set policy = $2 where id = $1", uuid.UUID(team_id), policy)
+    return RedirectResponse("/admin?token=" + token, status_code=303)
