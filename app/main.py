@@ -10,6 +10,7 @@ from .config import settings
 from .agent.refund import router as agent_router
 from .control.api import router as control_router
 from .control.prompts import router as prompts_router
+from .evals.audit import router as audit_router
 from .evals.runner import router as evals_router
 from .ui.admin import router as admin_router
 from .ui.pages import router as pages_router
@@ -37,6 +38,7 @@ app.include_router(traces_router)
 app.include_router(eval_router)
 app.include_router(prompts_router)
 app.include_router(evals_router)
+app.include_router(audit_router)
 app.include_router(agent_router)
 app.include_router(admin_router)
 app.include_router(pages_router)

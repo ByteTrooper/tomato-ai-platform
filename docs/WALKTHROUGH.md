@@ -61,3 +61,12 @@ were caught by listing the providers' own models endpoints."
 - `app/gateway/cache.py` (the three locks)
 - `app/traces/pipeline.py` (queue and worker)
 - `docs/FAILURES.md` (what broke)
+
+## 7. Why the eval report can refuse to print
+
+"Every metric the eval runner computes is written to a table with the run id and the exact code
+path that produced it. The report endpoint reads only that table. If a number in the run summary
+has no row behind it, the report returns 409 and names the untraceable metric instead of printing
+a number nobody can account for. I proved it by deleting one row and watching the report refuse.
+It is a foreign-key check, not a model's opinion, which is the point: a number you cannot trace to
+code that ran is a rumour."

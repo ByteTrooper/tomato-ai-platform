@@ -137,3 +137,15 @@ create table if not exists cache_entries (
   expires_at timestamptz not null
 );
 create index if not exists cache_team_idx on cache_entries(team_id, expires_at);
+
+create table if not exists eval_metrics (
+  id bigserial primary key,
+  run_id uuid not null references eval_runs(id) on delete cascade,
+  variant text not null,
+  model text not null,
+  metric text not null,
+  value numeric(14,4) not null,
+  source_path text not null,
+  computed_at timestamptz not null default now()
+);
+create index if not exists eval_metrics_run_idx on eval_metrics(run_id);

@@ -78,3 +78,14 @@ against v2 across two models.
 **Rejected:** reading provider billing APIs.
 **Why:** providers do not return per-request cost, and a billing API adds credentials and lag.
 The number is an estimate and the ledger says so; budgets enforce against it consistently.
+
+## The eval report refuses numbers it cannot trace
+
+**Chosen:** every eval metric is written to `eval_metrics` with the run id, the variant, the model
+and the code path that computed it, and the report endpoint withholds the whole report with a 409
+if any number lacks that provenance.
+**Rejected:** printing the summary and hoping the numbers are right, and an LLM judge reviewing
+the report.
+**Why:** a metric you cannot trace to code that ran is a rumour, and a rumour in a report is worse
+than a missing line. The check is deterministic, costs nothing, and is provable: deleting one row
+makes the report refuse.

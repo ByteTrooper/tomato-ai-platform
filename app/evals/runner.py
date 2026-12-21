@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from ..auth import Team, team_from_auth
 from ..config import settings
 from ..db import pool
+from .audit import record_metric
 
 router = APIRouter()
 
@@ -179,6 +180,8 @@ async def _execute(run_id, data):
                         "total_cost_inr": round(sum(costs), 4),
                         "cases": len(scores),
                     }
+                    for _metric, _value in summary[variant + "/" + model].items():
+                        await record_metric(run_id, variant, model, _metric, _value)
         await pool().execute(
             "update eval_runs set status = 'finished', summary = $2::jsonb, finished_at = now() where id = $1",
             run_id, json.dumps(summary))

@@ -25,6 +25,7 @@ Live: https://tomato-ai-platform.onrender.com (`/health`, `/docs`, `/admin?token
 | Async trace pipeline, `/v1/traces`, `/v1/dashboard` (p50/p95, errors, spend) | working |
 | Prompt registry with versions and promotion | working |
 | Eval runner comparing prompt versions across models | working |
+| Eval report auditor: every number carries its run id and the code path that computed it, and a number that cannot be traced is withheld | working |
 | Admin UI (teams, keys, budgets, policies, spend) | working |
 | Reference refund agent | working |
 
