@@ -19,6 +19,22 @@ CSS = ("body{font-family:system-ui,sans-serif;margin:24px;color:#1b1b1b}"
        "button{padding:5px 10px;font-size:14px;cursor:pointer}.muted{color:#666;font-size:13px}")
 
 
+def _empty(msg):
+    return "<div class='empty'>" + html.escape(msg) + "</div>"
+
+
+def _pill(text, kind=""):
+    cls = "pill" + (" " + kind if kind else "")
+    return "<span class='" + cls + "'>" + html.escape(str(text)) + "</span>"
+
+
+def _table(headers, rows, empty_msg):
+    if not rows:
+        return _empty(empty_msg)
+    head_html = "".join("<th>" + html.escape(h) + "</th>" for h in headers)
+    return "<table><tr>" + head_html + "</tr>" + "".join(rows) + "</table>"
+
+
 def _page(title, body):
     return ("<!doctype html><html><head><meta charset='utf-8'><title>" + html.escape(title) +
             "</title><style>" + CSS + "</style></head><body><p class='muted'>Tomato AI Platform admin</p>"
@@ -46,6 +62,35 @@ async def admin_home(token: str = Query(default="")):
         from traces where created_at >= now() - interval '24 hours'
     """)
     test_teams = await pool().fetchval("select count(*) from teams where name like 'eval-%'")
+    recent = await pool().fetch("""
+        select t.request_id, tm.name as team, t.provider, t.model, t.status, t.http_status,
+               t.cache_hit, t.fallback_used, t.attempts, t.latency_ms, t.upstream_ms,
+               coalesce(t.prompt_tokens, 0) + coalesce(t.completion_tokens, 0) as tokens,
+               coalesce(t.cost_inr, 0) as cost,
+               to_char(t.created_at + interval '5 hours 30 minutes', 'HH24:MI:SS') as at_ist
+        from traces t join teams tm on tm.id = t.team_id
+        order by t.created_at desc limit 12
+    """)
+    prompt_rows = await pool().fetch("""
+        select p.name, p.description,
+               max(v.version) filter (where v.status = 'live') as live_version,
+               count(v.id) as versions,
+               to_char(max(v.created_at) + interval '5 hours 30 minutes', 'DD Mon HH24:MI') as updated
+        from prompts p left join prompt_versions v on v.prompt_id = p.id
+        group by p.id, p.name, p.description
+        order by max(v.created_at) desc nulls last limit 12
+    """)
+    runs = await pool().fetch("""
+        select r.id, d.name as dataset, r.version_a, r.version_b, r.models, r.status,
+               to_char(r.created_at + interval '5 hours 30 minutes', 'DD Mon HH24:MI') as started,
+               (select m.value from eval_metrics m
+                 where m.run_id = r.id and m.metric = 'accuracy'
+                 order by m.computed_at desc limit 1) as accuracy,
+               (select count(*) from eval_metrics m where m.run_id = r.id) as metrics
+        from eval_runs r join eval_datasets d on d.id = r.dataset_id
+        order by r.created_at desc limit 6
+    """)
+
     rows = ""
     for r in teams:
         if read_only:
@@ -73,10 +118,71 @@ async def admin_home(token: str = Query(default="")):
              + "</p></div><div class='card'><h3>Refused by guardrails</h3><p class='num'>"
              + str(int(stats["blocked"])) + "</p></div><div class='card'><h3>Test teams hidden</h3><p class='num'>"
              + str(int(test_teams)) + "</p><p>Created by the eval hooks and the smoke tests.</p></div></div>")
+
+    trace_rows = []
+    for r in recent:
+        badge = _pill(r["status"], "ok" if r["status"] == "ok" else "warn")
+        extra = " cache" if r["cache_hit"] else ""
+        extra += " fallback" if r["fallback_used"] else ""
+        extra += (" retries:" + str(r["attempts"] - 1)) if r["attempts"] > 1 else ""
+        trace_rows.append(
+            "<tr><td class='mono'>" + html.escape(r["at_ist"] or "") + "</td>"
+            "<td>" + html.escape(r["team"]) + "</td>"
+            "<td class='mono'>" + html.escape((r["provider"] or "-") + " / " + (r["model"] or "-")) + "</td>"
+            "<td>" + badge + html.escape(extra) + "</td>"
+            "<td class='num'>" + str(r["latency_ms"] or 0) + " ms</td>"
+            "<td class='num'>" + str(int(r["tokens"])) + "</td>"
+            "<td class='num'>" + str(round(float(r["cost"]), 5)) + "</td></tr>")
+
+    prompt_rows_html = []
+    for r in prompt_rows:
+        live = ("v" + str(r["live_version"])) if r["live_version"] else "none live"
+        prompt_rows_html.append(
+            "<tr><td class='mono'>" + html.escape(r["name"]) + "</td>"
+            "<td>" + html.escape(r["description"] or "") + "</td>"
+            "<td>" + _pill(live, "ok" if r["live_version"] else "") + "</td>"
+            "<td class='num'>" + str(int(r["versions"])) + "</td>"
+            "<td class='mono'>" + html.escape(r["updated"] or "-") + "</td></tr>")
+
+    run_rows = []
+    for r in runs:
+        versions = ("v" + str(r["version_a"]) + " vs v" + str(r["version_b"])
+                    if r["version_a"] and r["version_b"] else "-")
+        models = ", ".join(r["models"] or [])
+        accuracy = ("-" if r["accuracy"] is None else str(round(float(r["accuracy"]), 2)))
+        links = ("<a href='/v1/evals/runs/" + str(r["id"]) + "/report'>report</a> "
+                 "<a href='/v1/evals/runs/" + str(r["id"]) + "/audit'>audit</a>")
+        run_rows.append(
+            "<tr><td class='mono'>" + html.escape(r["dataset"]) + "</td>"
+            "<td>" + html.escape(versions) + "</td>"
+            "<td class='mono'>" + html.escape(models) + "</td>"
+            "<td>" + _pill(r["status"], "ok" if r["status"] == "done" else "") + "</td>"
+            "<td class='num'>" + accuracy + "</td>"
+            "<td class='num'>" + str(int(r["metrics"])) + "</td>"
+            "<td>" + links + "</td></tr>")
+
+    ops = ("<h2>Recent requests</h2>"
+           "<p class='muted'>Every request writes one trace. Times are IST. Cache and fallback "
+           "are the two things the gateway does to a request before a provider sees it.</p>"
+           + _table(["time", "team", "provider / model", "status", "latency", "tokens", "cost INR"],
+                    trace_rows, "No requests yet. Send one with the demo key or the smoke script and it appears here.")
+           + "<h2>Prompts</h2>"
+           "<p class='muted'>One prompt, many versions. The eval runner compares two versions "
+           "against the same dataset, and promoting one makes it live for the next request.</p>"
+           + _table(["prompt", "what it is for", "live version", "versions", "last change"],
+                    prompt_rows_html, "No prompts yet. POST /v1/prompts creates the first one.")
+           + "<h2>Eval runs</h2>"
+           "<p class='muted'>Each run stores one row per metric, and every row carries the run id "
+           "and the code path that computed it. The report refuses to print if any number cannot be "
+           "traced back, which is what the audit link checks.</p>"
+           + _table(["dataset", "versions", "models", "status", "accuracy", "metric rows", "numbers"],
+                    run_rows, "No eval runs yet. POST /v1/evals/runs starts one."))
+
     body = ("<p class='muted'>" + note + "</p>" + cards +
             "<h2>Teams (24h)</h2>"
             "<table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th><th>tokens 24h</th>"
-            "<th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>")
+            "<th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>"
+            if rows else _empty("No teams yet. Create one below and its key is shown once."))
 
     if read_only:
         return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section'>" + body + "</main>" + footer())
