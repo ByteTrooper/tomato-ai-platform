@@ -19,6 +19,10 @@ class Provider:
     price_out_usd: float
     # Higher is better; used by the "quality" routing policy.
     quality_rank: int
+    # Typical time to first useful byte, milliseconds, used by the "fastest"
+    # routing policy. A static config number, not a live measurement; every trace
+    # records the real latency so the two can be compared.
+    latency_ms: int = 1500
 
     @property
     def chat_url(self) -> str:
@@ -42,6 +46,7 @@ def _build() -> dict[str, Provider]:
             price_in_usd=settings.price_usd_per_1m["groq"]["in"],
             price_out_usd=settings.price_usd_per_1m["groq"]["out"],
             quality_rank=2,
+            latency_ms=400,
         )
     if settings.gemini_api_key:
         out["gemini"] = Provider(
@@ -52,6 +57,7 @@ def _build() -> dict[str, Provider]:
             price_in_usd=settings.price_usd_per_1m["gemini"]["in"],
             price_out_usd=settings.price_usd_per_1m["gemini"]["out"],
             quality_rank=1,
+            latency_ms=1400,
         )
     return out
 

@@ -73,6 +73,18 @@ Enabled when `ENABLE_EVAL_HOOKS=true`.
 | `POST /admin/teams`, `GET /admin/teams`, `PATCH /admin/teams/{id}` | admin token | Control plane |
 | `GET /health` | none | Liveness plus circuit and queue state |
 
+## Tests
+
+`python -m unittest discover -s tests -v` runs the unit tests. They need no network, no
+database and no API keys, so they run anywhere the app imports: routing policy (cheapest,
+fastest, quality, a pinned model, and the chaos header), PII redaction including inside tool
+call arguments, blocked topics, JSON schema validation, and the circuit breaker opening,
+half-opening and closing again.
+
+Writing them found a real bug: the `fastest` policy sorted by price, which made it an alias
+for `cheapest`. It now sorts by the provider's configured `latency_ms`, and
+`test_fastest_goes_by_latency_not_price` fails if that ever regresses.
+
 ## Design in one paragraph
 
 The gateway is a single FastAPI service. A request is authenticated by hashed team key,

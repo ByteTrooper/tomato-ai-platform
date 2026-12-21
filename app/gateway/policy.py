@@ -21,7 +21,10 @@ def order_for(team_policy: str, requested_model: str, chaos_failing: set[str]) -
     if team_policy == "cheapest":
         ordered = sorted(available, key=lambda p: p.price_out_usd)
     elif team_policy == "fastest":
-        ordered = sorted(available, key=lambda p: (p.price_out_usd, p.name))
+        # Latency first, price only as a tie break. This used to sort by price,
+        # which made "fastest" an alias for "cheapest" and was wrong in exactly
+        # the case the policy exists for.
+        ordered = sorted(available, key=lambda p: (p.latency_ms, p.price_out_usd, p.name))
     elif team_policy == "quality":
         ordered = sorted(available, key=lambda p: -p.quality_rank)
     else:
