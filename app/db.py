@@ -16,7 +16,13 @@ def _dsn() -> str:
 async def connect() -> asyncpg.Pool:
     global _pool
     if _pool is None:
-        _pool = await asyncpg.create_pool(_dsn(), min_size=1, max_size=8, ssl="require", command_timeout=30)
+        # min_size matters more than it looks. With one warm connection, a burst of
+        # concurrent requests makes the pool open new connections to Neon, and each
+        # one pays for TCP, TLS and auth. That showed up as 500 ms of "auth" time in
+        # the per-phase timings on the first burst after a deploy. Four warm
+        # connections cover an ordinary burst; max_size still caps the total.
+        _pool = await asyncpg.create_pool(_dsn(), min_size=4, max_size=10, ssl="require",
+                                          command_timeout=30)
     return _pool
 
 
