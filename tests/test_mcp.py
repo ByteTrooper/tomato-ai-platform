@@ -31,7 +31,7 @@ class McpServerTests(unittest.TestCase):
 
     def test_unknown_method_is_a_protocol_error(self):
         module = load()
-        response = handle = module.handle({"jsonrpc": "2.0", "id": 2, "method": "resources/list"})
+        response = module.handle({"jsonrpc": "2.0", "id": 2, "method": "resources/list"})
         self.assertEqual(response["error"]["code"], -32601)
 
 
