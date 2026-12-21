@@ -3,14 +3,19 @@
 # the health endpoint. It is a keep-warm, not a monitor: any HTTP response counts as success,
 # including a 502 from a waking instance, because the point is the traffic.
 #
-# It runs every 10 minutes from 00:00 to 18:59 UTC (05:30 to 00:30 IST), which keeps the
-# service awake through the working day without spending the whole 750 hour monthly allowance
-# on an idle night. It never fails the job: a failed job emails the account owner, and a
-# keep-warm is not worth an inbox.
+# Two schedules on purpose. GitHub throttles cron on quiet repositories, and a delayed ping
+# is the same as no ping when the service has already gone to sleep. A second, offset schedule
+# doubles the chances one of them lands inside Render's 15 minute idle window.
+#
+# This is a best-effort layer. The reliable one is an external pinger, because GitHub's
+# scheduler can be hours late on a repository that is not pushed to. Both are described in
+# the README. It never fails the job: a failed job emails the account owner, and a keep-warm
+# is not worth an inbox.
 name: keep-warm
 on:
   schedule:
     - cron: "*/10 0-18 * * *"
+    - cron: "3,13,23,33,43,53 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
