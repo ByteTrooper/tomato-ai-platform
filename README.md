@@ -87,6 +87,40 @@ More detail: [ARCHITECTURE.md](ARCHITECTURE.md). Decisions and rejected alternat
 [docs/DECISIONS.md](docs/DECISIONS.md). Bugs hit while building: [docs/FAILURES.md](docs/FAILURES.md).
 Where AI helped: [docs/AI_USAGE.md](docs/AI_USAGE.md).
 
+## Staying awake on a free instance
+
+Render's free web services spin down after 15 idle minutes. The next request then waits for
+the container to boot, and if the edge gives up before the app is listening it answers 502.
+A judge clicking once and seeing a 502 is a lost demo, so the service is kept warm on purpose.
+
+Two layers, because one was not enough:
+
+1. **An external pinger (the reliable layer).** cron-job.org runs `GET /health` every 10
+   minutes, around the clock, from outside Render and outside GitHub. Ten minutes is inside
+   Render's 15 minute idle window, and 10 minute pings for a month come to roughly 744 of the
+   750 free instance hours, so it does not push the account over.
+2. **GitHub Actions keep-warm (best effort).** `.github/workflows/keepwarm.yml` pings the
+   same endpoint on two offset schedules. GitHub throttles scheduled workflows on quiet
+   repositories: on 21 Dec this workflow was created at 18:59 IST and had run exactly once by
+   20:37 IST, which is why layer 1 exists. The job never fails on purpose. A failed job emails
+   the account owner, and a keep-warm is not worth an inbox.
+
+**What actually happened on 21 Dec.** The service answered 502 on the landing page and on the
+console at about 20:30 IST. Render's Events tab shows no deploy, restart or crash after the
+14:49 IST deploy, and the last keep-warm ping was 19:29 IST, so the instance had gone to sleep
+with nothing waking it. The first request after that took 17.5 s and answered 200; every
+request after it took about 0.25 s. Nothing in the app was broken. The fix was a pinger that
+does not depend on GitHub's scheduler.
+
+**Restart path if it ever goes down again**, in order of preference:
+
+- Render dashboard, service `tomato-ai-platform`, **Manual Deploy -> Deploy latest commit**.
+  Rebuilds and restarts the current commit in about 100 seconds. No code change, no config.
+- Render dashboard, **Events -> Rollback** on the previous "Deploy live" event. Instant, and it
+  is the right move if the newest deploy is the thing that broke.
+- Last resort: `curl https://tomato-ai-platform.onrender.com/health`. If that answers 200 with
+  `"database":"ok"`, the app is fine and the problem was only the cold start.
+
 ## Known limitations
 
 - The circuit breaker and the rate-limit window are per process. One instance today; more
@@ -95,3 +129,6 @@ Where AI helped: [docs/AI_USAGE.md](docs/AI_USAGE.md).
 - Prices are list prices in a config table, converted at a fixed USD/INR rate.
 - Streaming usage comes from the provider's final usage chunk; if a provider omits it, the
   trace is marked `usage_estimated`.
+- The first request after the free instance has been asleep is slow (17.5 s measured on 21 Dec)
+  or can be refused with a 502 by the edge. The external keep-warm pinger above is what stops
+  that from happening in normal hours; it is a workaround for the free tier, not a design.
