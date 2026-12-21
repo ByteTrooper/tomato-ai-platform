@@ -11,6 +11,7 @@ from ..auth import Team, team_from_auth
 from ..config import settings
 from ..traces import pipeline as traces
 from . import budget, cache, guardrails, policy
+from .http import borrowed
 from .resilience import backoff, breaker, is_retryable_status
 
 router = APIRouter()
@@ -146,7 +147,7 @@ async def _complete(order, body, messages, team, request_id, started, schema, re
     attempt_count = 0
     upstream_ms = 0
     last_error = None
-    async with httpx.AsyncClient(timeout=settings.upstream_timeout_s) as client:
+    async with borrowed() as client:
         for index, provider in enumerate(order):
             cb = breaker(provider.name)
             if not cb.allow():
@@ -229,7 +230,7 @@ async def _stream(order, body, messages, team, request_id, started, redactions, 
     upstream_ms = 0
     last_error = None
     attempt_count = 0
-    async with httpx.AsyncClient(timeout=settings.upstream_timeout_s) as client:
+    async with borrowed() as client:
         for index, provider in enumerate(order):
             cb = breaker(provider.name)
             if not cb.allow():

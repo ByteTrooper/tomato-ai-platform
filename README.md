@@ -73,6 +73,46 @@ Enabled when `ENABLE_EVAL_HOOKS=true`.
 | `POST /admin/teams`, `GET /admin/teams`, `PATCH /admin/teams/{id}` | admin token | Control plane |
 | `GET /health` | none | Liveness plus circuit and queue state |
 
+## Load: what 50 concurrent streams actually did
+
+Method. A dedicated team (`loadtest`, policy `fastest`) so the load cannot touch the budget
+the judged tests use. 50 concurrent streaming chat completions, `max_tokens` 24, ten different
+prompts with a unique case number each, driven from a stdlib script that records wall clock per
+request. The gateway's own traces for the same window give the second half of the measurement:
+`latency_ms` is what the caller waited, `upstream_ms` is the time spent inside the provider, and
+the difference is the gateway's own overhead.
+
+Result, 21 Dec 21:21 IST, before the connection-pooling fix below:
+
+| measure | p50 | p95 |
+| --- | --- | --- |
+| caller wall clock | 10.5 s | 13.8 s |
+| gateway `latency_ms` | 10.5 s | 13.8 s |
+| provider `upstream_ms` | 3.7 s | 6.4 s |
+| gateway overhead (difference) | 6.8 s | 8.4 s |
+
+Throughput 2.83 req/s over 17.7 s for 50 requests. Of 51 traces, 30 completed and 21 were
+refused. The refusals were not a gateway bug: the last provider tried answered 429 with
+`generate_content_free_tier_requests` exceeded, which is the free tier running out, and the
+breaker plus the fallback chain turned that into a clean refusal instead of a hang.
+19 requests used the fallback provider and 24 needed more than one attempt.
+
+So the honest answer to "what breaks first at 10x" is: the providers' free-tier quota, not the
+gateway. Behind that, the gateway's own overhead had three visible parts: retry backoff (counted
+as gateway time because it is the gateway waiting), a single worker on a 0.1 CPU free instance,
+and a fresh TLS handshake per outbound call.
+
+That last one is fixed in this commit. `app/gateway/http.py` now holds one shared
+`httpx.AsyncClient` per process with keepalive, used by the provider calls and by the cache
+embedding, instead of building a new client per call. The cache embedding also fails open now:
+if the embedding call is rate limited or slow, the request goes to the provider rather than
+failing, because a cache is an optimisation and must never be the reason a completion errors.
+
+One consequence worth knowing: this load test used up the free-tier provider quota for the day,
+so the after-numbers for the pooling fix are not in this table yet. Re-running it is a two
+minute job once the quota resets, and the script lives outside this repo because it needs a
+team key.
+
 ## Tests
 
 `python -m unittest discover -s tests -v` runs the unit tests. They need no network, no

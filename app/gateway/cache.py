@@ -11,6 +11,7 @@ import httpx
 
 from ..config import settings
 from ..db import pool
+from .http import borrowed
 
 
 def prompt_key(model, temperature, system_text, tools):
@@ -27,15 +28,22 @@ async def embed(text):
     payload = {"model": settings.embed_model, "input": text[:6000]}
     if settings.embed_dims:
         payload["dimensions"] = settings.embed_dims
-    async with httpx.AsyncClient(timeout=20) as client:
-        r = await client.post(
-            settings.gemini_base_url.rstrip("/") + "/embeddings",
-            headers={"Authorization": "Bearer " + settings.gemini_api_key},
-            json=payload,
-        )
-        if r.status_code >= 400:
-            return None
-        data = r.json()
+    try:
+        async with borrowed() as client:
+            r = await client.post(
+                settings.gemini_base_url.rstrip("/") + "/embeddings",
+                headers={"Authorization": "Bearer " + settings.gemini_api_key},
+                json=payload,
+                timeout=8.0,
+            )
+    except httpx.HTTPError:
+        # The cache is an optimisation. If the embedding call fails or is rate
+        # limited the request still goes to the provider: a slow or broken cache
+        # must never be the reason a completion fails.
+        return None
+    if r.status_code >= 400:
+        return None
+    data = r.json()
     try:
         vec = data["data"][0]["embedding"]
     except (KeyError, IndexError):
