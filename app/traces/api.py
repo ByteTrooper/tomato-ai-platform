@@ -15,7 +15,7 @@ async def list_traces(team: Team = Depends(team_from_auth), limit: int = Query(d
         """
         select request_id, provider, model, route_policy, attempts, fallback_used, cache_hit,
                status, http_status, latency_ms, upstream_ms, prompt_tokens, completion_tokens,
-               cost_inr, guardrails, error, created_at
+               cost_inr, guardrails, error, timings, created_at
         from traces where team_id = $1 order by created_at desc limit $2
         """,
         team.id, limit,
@@ -29,6 +29,7 @@ async def list_traces(team: Team = Depends(team_from_auth), limit: int = Query(d
          "cost_inr": float(r["cost_inr"] or 0),
          "guardrails": json.loads(r["guardrails"]) if isinstance(r["guardrails"], str) else r["guardrails"],
          "error": r["error"],
+         "timings": json.loads(r["timings"]) if isinstance(r["timings"], str) else (r["timings"] or {}),
          "created_at": r["created_at"].isoformat()} for r in rows]}
 
 

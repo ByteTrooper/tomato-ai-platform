@@ -149,3 +149,8 @@ create table if not exists eval_metrics (
   computed_at timestamptz not null default now()
 );
 create index if not exists eval_metrics_run_idx on eval_metrics(run_id);
+
+-- Per-phase timings for the hot path, milliseconds. The point is that gateway
+-- overhead can be explained (auth, budget, cache, spend write) instead of guessed
+-- at: the README quotes these numbers.
+alter table traces add column if not exists timings jsonb not null default '{}'::jsonb;

@@ -12,6 +12,7 @@ import httpx
 from ..config import settings
 from ..db import pool
 from .http import borrowed
+from .resilience import breaker
 
 
 def prompt_key(model, temperature, system_text, tools):
@@ -24,6 +25,13 @@ def prompt_key(model, temperature, system_text, tools):
 
 async def embed(text):
     if not settings.gemini_api_key:
+        return None
+    # The embedding provider sits on the hot path. Once it has failed a few times
+    # the breaker opens and the cache is skipped entirely for a while, which is
+    # cheaper than paying for a round trip that is going to fail. The request still
+    # goes to the provider either way: the cache only ever saves work.
+    cb = breaker("embedding")
+    if not cb.allow():
         return None
     payload = {"model": settings.embed_model, "input": text[:6000]}
     if settings.embed_dims:
@@ -40,9 +48,12 @@ async def embed(text):
         # The cache is an optimisation. If the embedding call fails or is rate
         # limited the request still goes to the provider: a slow or broken cache
         # must never be the reason a completion fails.
+        cb.record_failure()
         return None
     if r.status_code >= 400:
+        cb.record_failure()
         return None
+    cb.record_success()
     data = r.json()
     try:
         vec = data["data"][0]["embedding"]

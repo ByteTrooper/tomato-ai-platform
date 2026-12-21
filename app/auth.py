@@ -2,7 +2,7 @@
 import hashlib
 import secrets
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 
 from .db import pool
 
@@ -28,16 +28,30 @@ class Team:
         self.policy = row["policy"]
         self.key_id = row["key_id"]
         self.key_label = row["label"]
+        # Month-to-date spend comes back with the key lookup, so the budget check
+        # does not need a round trip of its own.
+        self.month_tokens = row["month_tokens"]
+        self.month_inr = row["month_inr"]
+        # Filled in as the request moves, so the trace can show where the time went.
+        self.timings = {}
 
 
-async def team_from_auth(authorization: str | None = Header(default=None)) -> Team:
+async def team_from_auth(request: Request, authorization: str | None = Header(default=None)) -> Team:
+    import time as _time
+    _t0 = _time.perf_counter()
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail={"error": "missing_api_key", "message": "Send Authorization: Bearer <team key>."})
     key = authorization.split(" ", 1)[1].strip()
     row = await pool().fetchrow(
         """
         select k.id as key_id, k.label, t.id as team_id, t.name, t.rpm, t.budget_inr,
-               t.monthly_tokens, t.blocked_topics, t.policy
+               t.monthly_tokens, t.blocked_topics, t.policy,
+               (select coalesce(sum(s.prompt_tokens + s.completion_tokens), 0)
+                  from spend_ledger s
+                 where s.team_id = t.id and s.created_at >= date_trunc('month', now())) as month_tokens,
+               (select coalesce(sum(s.cost_inr), 0)
+                  from spend_ledger s
+                 where s.team_id = t.id and s.created_at >= date_trunc('month', now())) as month_inr
         from api_keys k join teams t on t.id = k.team_id
         where k.key_hash = $1 and k.revoked = false
         """,
@@ -45,4 +59,6 @@ async def team_from_auth(authorization: str | None = Header(default=None)) -> Te
     )
     if row is None:
         raise HTTPException(status_code=401, detail={"error": "invalid_api_key", "message": "Unknown or revoked key."})
-    return Team(row)
+    team = Team(row)
+    team.timings["auth"] = int((_time.perf_counter() - _t0) * 1000)
+    return team

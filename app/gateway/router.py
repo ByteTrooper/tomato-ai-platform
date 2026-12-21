@@ -63,11 +63,14 @@ def _headers_for(provider):
 
 
 async def _record(team, request_id, provider_name, model, pt, ct, cost, estimated, cache_hit=False):
+    t0 = time.perf_counter()
     await budget.record_spend(team.id, team.key_id, request_id, provider_name, model, pt, ct, cost, estimated, cache_hit)
+    team.timings["spend_write"] = int((time.perf_counter() - t0) * 1000)
 
 
 def _trace(team, request_id, **kw):
-    base = {"request_id": request_id, "team_id": team.id}
+    base = {"request_id": request_id, "team_id": team.id,
+            "timings": dict(getattr(team, "timings", {}) or {})}
     base.update(kw)
     traces.enqueue(base)
 
@@ -83,7 +86,9 @@ async def chat_completions(request: Request, team: Team = Depends(team_from_auth
     failing = chaos_failing(request)
 
     # 1. guardrails
+    _t_guard = time.perf_counter()
     clean_messages, redactions = guardrails.redact_messages(messages)
+    team.timings["guardrails"] = int((time.perf_counter() - _t_guard) * 1000)
     blocked = guardrails.blocked_topic(clean_messages, team.blocked_topics)
     if blocked:
         _trace(team, request_id, route_policy=team.policy, status="blocked", http_status=400,
@@ -94,7 +99,9 @@ async def chat_completions(request: Request, team: Team = Depends(team_from_auth
             headers={"X-Request-Id": request_id})
 
     # 2. budgets and rate limits
+    _t_budget = time.perf_counter()
     ok, info = await budget.check(team, team.key_id)
+    team.timings["budget"] = int((time.perf_counter() - _t_budget) * 1000)
     if not ok:
         _trace(team, request_id, route_policy=team.policy, status="rejected", http_status=429,
                latency_ms=int((time.perf_counter() - started) * 1000), guardrails={"redactions": redactions})
@@ -110,7 +117,9 @@ async def chat_completions(request: Request, team: Team = Depends(team_from_auth
         system_text = " ".join(m.get("content") for m in clean_messages
                                if m.get("role") == "system" and isinstance(m.get("content"), str))
         cache_key = cache.prompt_key(requested_model, body.get("temperature", 0.7), system_text, False)
+        _t_cache = time.perf_counter()
         hit = await cache.lookup(team.id, cache_key, last_user)
+        team.timings["cache_lookup"] = int((time.perf_counter() - _t_cache) * 1000)
         if hit is not None:
             cached = dict(hit["response"])
             pt, ct = _usage_from(cached)

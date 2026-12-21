@@ -31,17 +31,23 @@ async def check(team, key_id: str) -> tuple[bool, dict]:
             "retry_after_seconds": retry_after,
         }
 
-    row = await pool().fetchrow(
-        """
-        select coalesce(sum(prompt_tokens + completion_tokens), 0) as tokens,
-               coalesce(sum(cost_inr), 0) as inr
-        from spend_ledger
-        where team_id = $1 and created_at >= date_trunc('month', now())
-        """,
-        team.id,
-    )
-    tokens = int(row["tokens"])
-    spent = float(row["inr"])
+    # Month-to-date totals arrive with the key lookup in auth, so this is not a
+    # second round trip. A Team built without them asks the database instead.
+    if getattr(team, "month_tokens", None) is not None:
+        tokens = int(team.month_tokens)
+        spent = float(team.month_inr or 0)
+    else:
+        row = await pool().fetchrow(
+            """
+            select coalesce(sum(prompt_tokens + completion_tokens), 0) as tokens,
+                   coalesce(sum(cost_inr), 0) as inr
+            from spend_ledger
+            where team_id = $1 and created_at >= date_trunc('month', now())
+            """,
+            team.id,
+        )
+        tokens = int(row["tokens"])
+        spent = float(row["inr"])
     if tokens >= team.monthly_tokens:
         return False, {
             "error": "token_budget_exceeded",

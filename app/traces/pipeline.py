@@ -50,8 +50,8 @@ async def _worker():
                     insert into traces
                       (request_id, team_id, route_policy, provider, model, attempts,
                        fallback_used, cache_hit, status, http_status, latency_ms, upstream_ms,
-                       prompt_tokens, completion_tokens, cost_inr, guardrails, error)
-                    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
+                       prompt_tokens, completion_tokens, cost_inr, guardrails, error, timings)
+                    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18::jsonb)
                     """,
                     [
                         (
@@ -61,6 +61,7 @@ async def _worker():
                             t.get("latency_ms"), t.get("upstream_ms"), t.get("prompt_tokens", 0),
                             t.get("completion_tokens", 0), t.get("cost_inr", 0),
                             json.dumps(t.get("guardrails", {})), t.get("error"),
+                            json.dumps(t.get("timings", {})),
                         )
                         for t in batch
                     ],
