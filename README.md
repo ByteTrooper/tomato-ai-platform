@@ -7,6 +7,8 @@ talks to models only through the gateway.
 
 Built for the India AI Open 2026 Round 2 brief (AI Engineer, Scale).
 
+Live: https://tomato-ai-platform.onrender.com (`/health`, `/docs`, `/admin?token=...`).
+
 ## What works today
 
 | Area | Status |
@@ -21,10 +23,10 @@ Built for the India AI Open 2026 Round 2 brief (AI Engineer, Scale).
 | PII redaction (phone, email, Aadhaar, PAN), blocked topics | working |
 | JSON-schema output validation with one repair retry | working |
 | Async trace pipeline, `/v1/traces`, `/v1/dashboard` (p50/p95, errors, spend) | working |
-| Prompt registry with versions and promotion | in progress |
-| Eval runner comparing prompt versions across models | in progress |
-| Admin UI | in progress |
-| Reference refund agent | in progress |
+| Prompt registry with versions and promotion | working |
+| Eval runner comparing prompt versions across models | working |
+| Admin UI (teams, keys, budgets, policies, spend) | working |
+| Reference refund agent | working |
 
 ## Quickstart
 
