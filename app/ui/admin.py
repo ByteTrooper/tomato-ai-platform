@@ -86,6 +86,8 @@ async def admin_home(token: str = Query(default="")):
                (select m.value from eval_metrics m
                  where m.run_id = r.id and m.metric = 'accuracy'
                  order by m.computed_at desc limit 1) as accuracy,
+               (select string_agg(distinct m.metric, ', ') from eval_metrics m
+                 where m.run_id = r.id) as metric_names,
                (select count(*) from eval_metrics m where m.run_id = r.id) as metrics
         from eval_runs r join eval_datasets d on d.id = r.dataset_id
         order by r.created_at desc limit 6
@@ -119,10 +121,15 @@ async def admin_home(token: str = Query(default="")):
              + str(int(stats["blocked"])) + "</p></div><div class='card'><h3>Test teams hidden</h3><p class='num'>"
              + str(int(test_teams)) + "</p><p>Created by the eval hooks and the smoke tests.</p></div></div>")
 
+    labels = {"ok": "ok", "cache_hit": "cache hit", "blocked": "refused by guardrails",
+              "error": "error", "rate_limited": "rate limited", "budget": "over budget"}
     trace_rows = []
     for r in recent:
-        badge = _pill(r["status"], "ok" if r["status"] == "ok" else "warn")
-        extra = " cache" if r["cache_hit"] else ""
+        label = labels.get(r["status"], str(r["status"]).replace("_", " "))
+        badge = _pill(label, "ok" if r["status"] == "ok" else "warn")
+        extra = ""
+        if r["cache_hit"] and r["status"] != "cache_hit":
+            extra += " cache"
         extra += " fallback" if r["fallback_used"] else ""
         extra += (" retries:" + str(r["attempts"] - 1)) if r["attempts"] > 1 else ""
         trace_rows.append(
@@ -147,18 +154,21 @@ async def admin_home(token: str = Query(default="")):
     run_rows = []
     for r in runs:
         versions = ("v" + str(r["version_a"]) + " vs v" + str(r["version_b"])
-                    if r["version_a"] and r["version_b"] else "-")
+                    if r["version_a"] and r["version_b"] else "one version")
         models = ", ".join(r["models"] or [])
-        accuracy = ("-" if r["accuracy"] is None else str(round(float(r["accuracy"]), 2)))
-        links = ("<a href='/v1/evals/runs/" + str(r["id"]) + "/report'>report</a> "
+        if r["accuracy"] is not None:
+            numbers = "accuracy " + str(round(float(r["accuracy"]), 2))
+        else:
+            numbers = r["metric_names"] or "no numbers stored"
+        links = ("<a href='/v1/evals/runs/" + str(r["id"]) + "/report'>report</a> &middot; "
                  "<a href='/v1/evals/runs/" + str(r["id"]) + "/audit'>audit</a>")
         run_rows.append(
             "<tr><td class='mono'>" + html.escape(r["dataset"]) + "</td>"
             "<td>" + html.escape(versions) + "</td>"
             "<td class='mono'>" + html.escape(models) + "</td>"
-            "<td>" + _pill(r["status"], "ok" if r["status"] == "done" else "") + "</td>"
-            "<td class='num'>" + accuracy + "</td>"
+            "<td>" + _pill(r["status"], "ok" if r["status"] in ("done", "finished") else "") + "</td>"
             "<td class='num'>" + str(int(r["metrics"])) + "</td>"
+            "<td class='mono'>" + html.escape(numbers) + "</td>"
             "<td>" + links + "</td></tr>")
 
     ops = ("<h2>Recent requests</h2>"
@@ -175,7 +185,7 @@ async def admin_home(token: str = Query(default="")):
            "<p class='muted'>Each run stores one row per metric, and every row carries the run id "
            "and the code path that computed it. The report refuses to print if any number cannot be "
            "traced back, which is what the audit link checks.</p>"
-           + _table(["dataset", "versions", "models", "status", "accuracy", "metric rows", "numbers"],
+           + _table(["dataset", "versions", "models", "status", "metric rows", "what was measured", "numbers"],
                     run_rows, "No eval runs yet. POST /v1/evals/runs starts one."))
 
     teams_table = ("<table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th>"
@@ -184,14 +194,14 @@ async def admin_home(token: str = Query(default="")):
     body = ("<p class='muted'>" + note + "</p>" + cards + "<h2>Teams (24h)</h2>" + teams_table + ops)
 
     if read_only:
-        return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section'>" + body + "</main>" + footer())
+        return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section console'>" + body + "</main>" + footer())
     body += ("<h2>New team</h2><form method='post' action='/admin/teams?token=" + token + "'>"
              "<input name='name' placeholder='team name' required>"
              "<input name='rpm' placeholder='rpm' value='120' size='5'>"
              "<input name='budget_inr' placeholder='budget INR' value='500' size='6'>"
              "<select name='policy'><option>cheapest</option><option>fastest</option>"
              "<option>quality</option></select><button>create team</button></form>")
-    return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section'>" + body + "</main>" + footer())
+    return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section console'>" + body + "</main>" + footer())
 
 
 @router.post("/admin/teams")
