@@ -21,11 +21,17 @@ DEMO_BUDGET_INR = float(os.getenv("DEMO_BUDGET_INR", "40"))
 _ip_windows = defaultdict(deque)
 
 DEMO_SYSTEM = (
-    "You are answering a visitor on the landing page of Tomato, an LLM gateway that sits between "
-    "product code and model providers. It routes each request to a provider by policy, falls back "
-    "when one fails, enforces per-team budgets, caches repeated questions, redacts personal data, "
-    "and records what each request cost. Answer in two or three sentences, plainly, and stay on "
-    "the topic of this gateway or of LLM gateways generally."
+    "You are the assistant on the landing page of Tomato, an LLM gateway. Facts you may use: "
+    "Tomato sits between a product's code and the model providers; it speaks the OpenAI chat "
+    "completions API; it routes each request to one of two live providers (Groq and Gemini) by a "
+    "per-team policy of cheapest, fastest or best quality; it falls back to the other provider on "
+    "errors, timeouts and rate limits, with a circuit breaker; it enforces a per-team token and "
+    "rupee budget and a per-key requests-per-minute limit; it has a semantic cache that answers a "
+    "repeated question without calling a provider; it redacts phone, email, Aadhaar and PAN before "
+    "the provider sees anything; it records a trace per request with provider, tokens, cost and "
+    "latency. Answer in ONE short sentence, in plain words, assuming the reader has not read any "
+    "brief. Never ask the visitor for more detail, never mention that you are a model, and never "
+    "claim a number you were not given."
 )
 
 
@@ -180,12 +186,21 @@ async def agent_page():
         "<div class='out' id='out'>The answer appears here.</div></section>"
         "<section class='section'><h2>What it did</h2><div id='steps' class='muted'>Tool calls appear here.</div>"
         "</section></main>" + footer() + (
-        "<script>async function run(){var q=document.getElementById('q').value.trim();if(!q)return;"
-        "var o=document.getElementById('out'),s=document.getElementById('steps');o.textContent='Working...';"
-        "s.textContent='';try{var r=await fetch('/agent/refund',{method:'POST',"
-        "headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q})});var d=await r.json();"
-        "o.textContent=d.answer||'No answer.';if(d.steps){s.innerHTML=d.steps.map(function(x){return "
-        "'<div class=\'card\' style=\'margin-bottom:10px\'><h3>'+x.tool+'</h3><pre style=\'margin:0;border:0;background:transparent;padding:0\'>'"
-        "+JSON.stringify(x.args)+'</pre><p class=\'muted\' style=\'margin-top:8px\'>'+JSON.stringify(x.result)+'</p></div>';}).join('');}}"
-        "catch(e){o.textContent='That did not work.';}}</script>"))
+        "<script>"
+        "function step(tool,args,result){"
+        "var d=document.createElement('div');d.className='card';d.style.marginBottom='10px';"
+        "var h=document.createElement('h3');h.textContent=tool;d.appendChild(h);"
+        "var a=document.createElement('p');a.className='mono muted';a.textContent='arguments: '+JSON.stringify(args);d.appendChild(a);"
+        "var r=document.createElement('p');r.className='mono';r.textContent='result: '+JSON.stringify(result);d.appendChild(r);"
+        "return d;}"
+        "async function run(){var q=document.getElementById('q').value.trim();if(!q)return;"
+        "var o=document.getElementById('out'),s=document.getElementById('steps');"
+        "o.textContent='Working...';s.textContent='';"
+        "try{var r=await fetch('/agent/refund',{method:'POST',headers:{'Content-Type':'application/json'},"
+        "body:JSON.stringify({message:q})});var d=await r.json();"
+        "o.textContent=d.answer||'No answer.';"
+        "if(d.steps&&d.steps.length){d.steps.forEach(function(x){s.appendChild(step(x.tool,x.args,x.result));});}"
+        "else{s.textContent='No tool calls were needed.';}}"
+        "catch(e){o.textContent='That did not work: '+e.message;}}"
+        "</script>"))
     return HTMLResponse(body)
