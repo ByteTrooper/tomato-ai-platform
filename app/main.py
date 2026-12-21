@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from . import db
 from .config import settings
 from .agent.refund import router as agent_router
+from .gateway.shadow import router as shadow_router
 from .control.api import router as control_router
 from .control.prompts import router as prompts_router
 from .evals.audit import router as audit_router
@@ -40,6 +41,7 @@ app.include_router(prompts_router)
 app.include_router(evals_router)
 app.include_router(audit_router)
 app.include_router(agent_router)
+app.include_router(shadow_router)
 app.include_router(admin_router)
 app.include_router(pages_router)
 

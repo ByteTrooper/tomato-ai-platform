@@ -154,3 +154,24 @@ create index if not exists eval_metrics_run_idx on eval_metrics(run_id);
 -- overhead can be explained (auth, budget, cache, spend write) instead of guessed
 -- at: the README quotes these numbers.
 alter table traces add column if not exists timings jsonb not null default '{}'::jsonb;
+
+-- Shadow traffic: a copy of a live request sent to a candidate model, with the
+-- comparison kept so a decision to switch models can be argued with numbers.
+create table if not exists shadow_results (
+  id bigserial primary key,
+  request_id text not null,
+  team_id uuid not null references teams(id) on delete cascade,
+  primary_provider text,
+  primary_model text,
+  primary_text text,
+  primary_ms int,
+  shadow_provider text,
+  shadow_model text,
+  shadow_text text,
+  shadow_ms int,
+  similarity numeric(5,3),
+  status text not null default 'ok',
+  error text,
+  created_at timestamptz not null default now()
+);
+create index if not exists shadow_team_time_idx on shadow_results(team_id, created_at desc);

@@ -72,6 +72,25 @@ Enabled when `ENABLE_EVAL_HOOKS=true`.
 | `GET /v1/traces`, `/v1/dashboard` | team key | Request traces and aggregates |
 | `POST /admin/teams`, `GET /admin/teams`, `PATCH /admin/teams/{id}` | admin token | Control plane |
 | `GET /health` | none | Liveness plus circuit and queue state |
+| `GET /v1/shadow/report` | team key | Shadow comparisons and their similarity scores |
+
+## Shadow traffic
+
+Set `X-Tomato-Shadow: <model>` on a chat completion and the gateway also sends a copy to that
+model. The caller's answer and latency are untouched: the copy runs in a background task after
+the response is ready. Both answers, both latencies and a deterministic similarity score land in
+`shadow_results`, readable at `GET /v1/shadow/report` and visible in the console.
+
+```
+curl -s https://tomato-ai-platform.onrender.com/v1/chat/completions \
+  -H "Authorization: Bearer $TOMATO_KEY" -H "Content-Type: application/json" \
+  -H "X-Tomato-Shadow: gemini-3.5-flash-lite" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"Name one citrus fruit."}]}'
+```
+
+Streaming requests are not shadowed: the copy would need the stream finished and buffered
+first, and pretending otherwise would be a worse lie than the limitation. An unknown model name
+in the header is a 400, not a silent no-op.
 
 ## Load: what 50 concurrent streams actually did
 

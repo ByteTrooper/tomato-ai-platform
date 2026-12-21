@@ -80,6 +80,17 @@ async def admin_home(token: str = Query(default="")):
         group by p.id, p.name, p.description
         order by max(v.created_at) desc nulls last limit 12
     """)
+    shadow_stats = await pool().fetchrow("""
+        select count(*) as comparisons,
+               coalesce(avg(similarity), 0) as mean_similarity,
+               count(*) filter (where status <> 'ok') as failures
+        from shadow_results
+    """)
+    shadow_recent = await pool().fetch("""
+        select request_id, primary_model, shadow_model, primary_ms, shadow_ms, similarity, status,
+               to_char(created_at + interval '5 hours 30 minutes', 'DD Mon HH24:MI') as at_ist
+        from shadow_results order by created_at desc limit 5
+    """)
     runs = await pool().fetch("""
         select r.id, d.name as dataset, r.version_a, r.version_b, r.models, r.status,
                to_char(r.created_at + interval '5 hours 30 minutes', 'DD Mon HH24:MI') as started,
@@ -171,6 +182,31 @@ async def admin_home(token: str = Query(default="")):
             "<td class='mono'>" + html.escape(numbers) + "</td>"
             "<td>" + links + "</td></tr>")
 
+    shadow_rows = []
+    for r in shadow_recent:
+        sim = "-" if r["similarity"] is None else str(round(float(r["similarity"]), 2))
+        shadow_rows.append(
+            "<tr><td class='mono'>" + html.escape(r["at_ist"] or "") + "</td>"
+            "<td class='mono'>" + html.escape(r["request_id"]) + "</td>"
+            "<td class='mono'>" + html.escape(r["primary_model"] or "-") + " / "
+            + str(r["primary_ms"] or 0) + " ms</td>"
+            "<td class='mono'>" + html.escape(r["shadow_model"] or "-") + " / "
+            + str(r["shadow_ms"] or 0) + " ms</td>"
+            "<td class='num'>" + sim + "</td>"
+            "<td>" + _pill(r["status"], "ok" if r["status"] == "ok" else "warn") + "</td></tr>")
+    comparisons = int(shadow_stats["comparisons"])
+    shadow_head = ("<h2>Shadow traffic</h2>"
+                   "<p class='muted'>A request with <code>X-Tomato-Shadow: &lt;model&gt;</code> also sends a "
+                   "copy to that model. The caller gets the same answer at the same speed; the copy is "
+                   "compared afterwards with a deterministic text similarity, so a decision to switch "
+                   "models can be argued with numbers.</p>")
+    if comparisons:
+        shadow_head += ("<p class='muted'>" + str(comparisons) + " comparisons, mean similarity "
+                        + str(round(float(shadow_stats["mean_similarity"]), 3)) + ", "
+                        + str(int(shadow_stats["failures"])) + " failed copies.</p>")
+    shadow_table = _table(["time", "request", "primary", "shadow", "similarity", "status"],
+                          shadow_rows,
+                          "Nothing shadowed yet. Send a request with X-Tomato-Shadow set to a known model.")
     ops = ("<h2>Recent requests</h2>"
            "<p class='muted'>Every request writes one trace. Times are IST. Cache and fallback "
            "are the two things the gateway does to a request before a provider sees it.</p>"
@@ -186,7 +222,8 @@ async def admin_home(token: str = Query(default="")):
            "and the code path that computed it. The report refuses to print if any number cannot be "
            "traced back, which is what the audit link checks.</p>"
            + _table(["dataset", "versions", "models", "status", "metric rows", "what was measured", "numbers"],
-                    run_rows, "No eval runs yet. POST /v1/evals/runs starts one."))
+                    run_rows, "No eval runs yet. POST /v1/evals/runs starts one.")
+           + shadow_head + shadow_table)
 
     teams_table = ("<table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th>"
                    "<th>tokens 24h</th><th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>"

@@ -11,7 +11,9 @@ from ..auth import Team, team_from_auth
 from ..config import settings
 from ..traces import pipeline as traces
 from . import budget, cache, guardrails, policy
+from . import shadow as shadow_traffic
 from .http import borrowed
+from .providers import by_model_name
 from .resilience import backoff, breaker, is_retryable_status
 
 router = APIRouter()
@@ -85,6 +87,17 @@ async def chat_completions(request: Request, team: Team = Depends(team_from_auth
     messages = body.get("messages") or []
     failing = chaos_failing(request)
 
+    # Shadow traffic: the caller can ask for a copy of this request to go to a
+    # candidate model. It never changes or delays the answer; it is recorded and
+    # compared afterwards. Streaming requests are not shadowed.
+    shadow_model = (request.headers.get("x-tomato-shadow") or "").strip()
+    if shadow_model and by_model_name(shadow_model) is None:
+        return JSONResponse(status_code=400, content={"error": {
+            "type": "unknown_shadow_model",
+            "message": "X-Tomato-Shadow must name a model this gateway knows.",
+            "models": sorted(p.model for p in policy.PROVIDERS.values())}},
+            headers={"X-Request-Id": request_id})
+
     # 1. guardrails
     _t_guard = time.perf_counter()
     clean_messages, redactions = guardrails.redact_messages(messages)
@@ -149,10 +162,10 @@ async def chat_completions(request: Request, team: Team = Depends(team_from_auth
             headers={"X-Request-Id": request_id, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     return await _complete(order, body, clean_messages, team, request_id, started, schema, redactions,
-                           cache_key, last_user, natural_first)
+                           cache_key, last_user, natural_first, shadow_model)
 
 
-async def _complete(order, body, messages, team, request_id, started, schema, redactions, cache_key, last_user, natural_first):
+async def _complete(order, body, messages, team, request_id, started, schema, redactions, cache_key, last_user, natural_first, shadow_model=None):
     attempt_count = 0
     upstream_ms = 0
     last_error = None
@@ -218,6 +231,14 @@ async def _complete(order, body, messages, team, request_id, started, schema, re
                        latency_ms=int((time.perf_counter() - started) * 1000), upstream_ms=upstream_ms,
                        prompt_tokens=pt, completion_tokens=ct, cost_inr=cost,
                        guardrails={"redactions": redactions, "schema_repaired": repaired})
+                if shadow_model:
+                    primary_text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+                    shadow_traffic.schedule(
+                        team=team, request_id=request_id, messages=messages, shadow_model=shadow_model,
+                        primary_provider=provider.name, primary_model=provider.model,
+                        primary_text=primary_text,
+                        primary_ms=int((time.perf_counter() - started) * 1000),
+                        max_tokens=body.get("max_tokens"))
                 out = dict(data)
                 out["x_tomato"] = {"request_id": request_id, "provider": provider.name, "model": provider.model,
                                    "route_policy": team.policy, "attempts": attempt_count,

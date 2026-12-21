@@ -89,3 +89,20 @@ the report.
 **Why:** a metric you cannot trace to code that ran is a rumour, and a rumour in a report is worse
 than a missing line. The check is deterministic, costs nothing, and is provable: deleting one row
 makes the report refuse.
+
+## Shadow traffic in the background, compared by string similarity
+
+**Chosen:** a request may carry `X-Tomato-Shadow: <model>`. The gateway answers the caller
+exactly as it would have, and a background task sends the same messages to the named model,
+then stores both answers, both latencies and a similarity score in `shadow_results`. The
+console shows the last five comparisons and the mean similarity; `GET /v1/shadow/report`
+returns the same for a team.
+**Rejected:** calling both models before answering (doubles latency and doubles provider
+spend for every request), and using a model to judge the two answers.
+**Why:** a shadow copy is only useful if it is free to the caller, so it must not sit on the
+response path. The score is `difflib.SequenceMatcher` ratio, which is deterministic and
+reproducible, for the same reason the eval auditor refuses a number it cannot trace: a
+model judging a model produces a number nobody can re-derive. The known weakness is that
+string similarity punishes a correct answer phrased differently, which is why the console
+shows the excerpts next to the score and the score is a prompt to read them, not a verdict.
+
