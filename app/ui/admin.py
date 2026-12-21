@@ -36,25 +36,33 @@ async def admin_home(token: str = Query(default="")):
     """)
     rows = ""
     for r in teams:
-        change = ("<span class='muted'>read only</span>" if read_only else
-                  "<form method='post' action='/admin/team/" + str(r["id"]) + "/policy?token=" + token + "'>" +
-                  "<select name='policy'><option>cheapest</option><option>fastest</option><option>quality</option>"
-                  "</select><button>set</button></form>")
-        rows += ("<tr><td>" + html.escape(r["name"]) + "</td><td>" + str(r["rpm"]) + "</td><td>" +
-                 str(float(r["budget_inr"])) + "</td><td>" + html.escape(r["policy"]) + "</td><td>" +
-                 str(int(r["tokens_24h"])) + "</td><td>" + str(round(float(r["spend_24h"]), 4)) + "</td><td>" +
-                 change + "</td></tr>")
-    body = ("<p class='muted'>" + ("Read only view. Anyone can look; changing anything needs the admin token."
-                                   if read_only else "Signed in as admin.") + "</p>"
-            "<h2>Teams (24h)</h2><table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th>"
-            "<th>tokens 24h</th><th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>"
-            ("" if read_only else "<h2>New team</h2><form method='post' action='/admin/teams?token=" + token + "'>"
-            "<input name='name' placeholder='team name' required>"
-            "<input name='rpm' placeholder='rpm' value='120' size='5'>"
-            "<input name='budget_inr' placeholder='budget INR' value='500' size='6'>"
-            "<select name='policy'><option>cheapest</option><option>fastest</option><option>quality</option></select>"
-            "<button>create team</button></form>"))
-    return HTMLResponse(_page("Admin", body))
+        if read_only:
+            change = "<span class='muted'>read only</span>"
+        else:
+            change = ("<form method='post' action='/admin/team/" + str(r["id"]) + "/policy?token=" + token + "'>"
+                      "<select name='policy'><option>cheapest</option><option>fastest</option>"
+                      "<option>quality</option></select><button>set</button></form>")
+        rows += ("<tr><td>" + html.escape(r["name"]) + "</td><td>" + str(r["rpm"]) + "</td><td>"
+                 + str(float(r["budget_inr"])) + "</td><td>" + html.escape(r["policy"]) + "</td><td>"
+                 + str(int(r["tokens_24h"])) + "</td><td>" + str(round(float(r["spend_24h"]), 4))
+                 + "</td><td>" + change + "</td></tr>")
+
+    note = ("Read only view. Anyone can look; changing anything needs the admin token."
+            if read_only else "Signed in as admin.")
+    body = ("<p class='muted'>" + note + "</p>"
+            "<h2>Teams (24h)</h2>"
+            "<table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th><th>tokens 24h</th>"
+            "<th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>")
+
+    if read_only:
+        return HTMLResponse(_page("Console", body))
+    body += ("<h2>New team</h2><form method='post' action='/admin/teams?token=" + token + "'>"
+             "<input name='name' placeholder='team name' required>"
+             "<input name='rpm' placeholder='rpm' value='120' size='5'>"
+             "<input name='budget_inr' placeholder='budget INR' value='500' size='6'>"
+             "<select name='policy'><option>cheapest</option><option>fastest</option>"
+             "<option>quality</option></select><button>create team</button></form>")
+    return HTMLResponse(_page("Console", body))
 
 
 @router.post("/admin/teams")
