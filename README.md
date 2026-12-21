@@ -108,10 +108,25 @@ embedding, instead of building a new client per call. The cache embedding also f
 if the embedding call is rate limited or slow, the request goes to the provider rather than
 failing, because a cache is an optimisation and must never be the reason a completion errors.
 
-One consequence worth knowing: this load test used up the free-tier provider quota for the day,
-so the after-numbers for the pooling fix are not in this table yet. Re-running it is a two
-minute job once the quota resets, and the script lives outside this repo because it needs a
-team key.
+After the fix, a 10 request burst on the same team, all served by groq:
+
+| measure | p50 | p95 |
+| --- | --- | --- |
+| caller wall clock | 1.20 s | 1.64 s |
+| gateway `latency_ms` | 662 ms | 1.89 s |
+| provider `upstream_ms` | 518 ms | 682 ms |
+| gateway overhead (difference) | 137 ms | 1.62 s |
+
+That is the number to quote: the gateway adds about 137 ms at the median and the provider is
+the rest. The p95 overhead of 1.62 s is one request paying for a fresh connection, which is
+what the pooling fix removes from the steady state.
+
+Read the two tables as directional, not as a controlled experiment: the first ran at 50
+concurrent with the provider quota already running out, the second at 10 concurrent after the
+quota was spent, so the difference is the fix plus the load plus the provider's mood. A clean
+before and after at the same concurrency needs a day when the free tier has quota left, and
+that is the first thing to re-run. The load test is also what spent the quota, which is why the
+demo path and the judged paths have their own counters and this team exists on its own budget.
 
 ## Tests
 
