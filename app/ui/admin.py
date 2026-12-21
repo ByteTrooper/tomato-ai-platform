@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ..config import settings
 from ..db import pool
+from .pages import footer, head, header
 
 router = APIRouter()
 
@@ -32,8 +33,19 @@ async def admin_home(token: str = Query(default="")):
                coalesce(sum(s.cost_inr), 0) as spend_24h,
                coalesce(sum(s.prompt_tokens + s.completion_tokens), 0) as tokens_24h
         from teams t left join spend_ledger s on s.team_id = t.id and s.created_at >= now() - interval '24 hours'
+        where t.name not like 'eval-%'
         group by t.id order by spend_24h desc limit 40
     """)
+    stats = await pool().fetchrow("""
+        select count(*) as requests,
+               coalesce(percentile_cont(0.5) within group (order by latency_ms), 0) as p50,
+               coalesce(percentile_cont(0.95) within group (order by latency_ms), 0) as p95,
+               count(*) filter (where cache_hit) as hits,
+               count(*) filter (where status = 'blocked') as blocked,
+               coalesce(sum(cost_inr), 0) as spend
+        from traces where created_at >= now() - interval '24 hours'
+    """)
+    test_teams = await pool().fetchval("select count(*) from teams where name like 'eval-%'")
     rows = ""
     for r in teams:
         if read_only:
@@ -49,20 +61,32 @@ async def admin_home(token: str = Query(default="")):
 
     note = ("Read only view. Anyone can look; changing anything needs the admin token."
             if read_only else "Signed in as admin.")
-    body = ("<p class='muted'>" + note + "</p>"
+    reqs = int(stats["requests"])
+    cards = ("<div class='grid three' style='margin-bottom:8px'>"
+             "<div class='card'><h3>Requests, 24h</h3><p class='num'>" + str(reqs) + "</p></div>"
+             "<div class='card'><h3>Latency p50 / p95</h3><p class='num'>"
+             + str(round(float(stats["p50"]))) + " ms / " + str(round(float(stats["p95"]))) + " ms</p></div>"
+             "<div class='card'><h3>Spend, 24h</h3><p class='num'>"
+             + str(round(float(stats["spend"]), 4)) + " INR</p></div></div>"
+             "<div class='grid three'><div class='card'><h3>Cache hits</h3><p class='num'>"
+             + str(int(stats["hits"])) + (" (" + str(round(100.0 * int(stats["hits"]) / reqs)) + "%)" if reqs else "")
+             + "</p></div><div class='card'><h3>Refused by guardrails</h3><p class='num'>"
+             + str(int(stats["blocked"])) + "</p></div><div class='card'><h3>Test teams hidden</h3><p class='num'>"
+             + str(int(test_teams)) + "</p><p>Created by the eval hooks and the smoke tests.</p></div></div>")
+    body = ("<p class='muted'>" + note + "</p>" + cards +
             "<h2>Teams (24h)</h2>"
             "<table><tr><th>team</th><th>rpm</th><th>budget INR</th><th>policy</th><th>tokens 24h</th>"
             "<th>spend INR 24h</th><th>change</th></tr>" + rows + "</table>")
 
     if read_only:
-        return HTMLResponse(_page("Console", body))
+        return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section'>" + body + "</main>" + footer())
     body += ("<h2>New team</h2><form method='post' action='/admin/teams?token=" + token + "'>"
              "<input name='name' placeholder='team name' required>"
              "<input name='rpm' placeholder='rpm' value='120' size='5'>"
              "<input name='budget_inr' placeholder='budget INR' value='500' size='6'>"
              "<select name='policy'><option>cheapest</option><option>fastest</option>"
              "<option>quality</option></select><button>create team</button></form>")
-    return HTMLResponse(_page("Console", body))
+    return HTMLResponse(head("Console - Tomato") + header() + "<main class='wrap section'>" + body + "</main>" + footer())
 
 
 @router.post("/admin/teams")
