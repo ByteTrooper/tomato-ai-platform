@@ -12,6 +12,7 @@ from .control.api import router as control_router
 from .control.prompts import router as prompts_router
 from .evals.runner import router as evals_router
 from .ui.admin import router as admin_router
+from .ui.pages import router as pages_router
 from .evalhooks import router as eval_router
 from .gateway.providers import provider_names
 from .gateway.resilience import breaker_snapshot
@@ -38,6 +39,7 @@ app.include_router(prompts_router)
 app.include_router(evals_router)
 app.include_router(agent_router)
 app.include_router(admin_router)
+app.include_router(pages_router)
 
 
 @app.get("/health")
@@ -55,16 +57,6 @@ async def health():
         "circuits": breaker_snapshot(),
         "trace_pipeline": traces.stats(),
     }
-
-
-@app.get("/", response_class=HTMLResponse)
-async def index():
-    names = ", ".join(provider_names()) or "none configured"
-    return "<!doctype html><html><head><title>Tomato AI Platform</title>" \
-        "<style>body{font-family:system-ui;max-width:720px;margin:60px auto;line-height:1.5}</style>" \
-        "</head><body><h1>Tomato AI Platform</h1>" \
-        "<p>An OpenAI-compatible LLM gateway for 40 product teams. Providers live: " + names + ".</p>" \
-        "<ul><li><a href='/docs'>API docs</a></li><li><a href='/health'>Health</a></li></ul></body></html>"
 
 
 @app.exception_handler(Exception)
