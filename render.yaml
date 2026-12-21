@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: tomato-ai-platform
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: CACHE_ENABLED
+        value: "true"

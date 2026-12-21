@@ -1,0 +1,15 @@
+# Render's free web services sleep after 15 idle minutes. Judges should never hit a cold
+# start, so this pings the health endpoint every 10 minutes. Free, and it lives in the repo
+# so anyone can see why it exists.
+name: keep-warm
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping health endpoint
+        run: |
+          curl -sS --max-time 30 https://tomato-ai-platform.onrender.com/health || true
