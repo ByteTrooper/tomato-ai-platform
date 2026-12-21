@@ -1,15 +1,38 @@
-# Render's free web services sleep after 15 idle minutes. Judges should never hit a cold
-# start, so this pings the health endpoint every 10 minutes. Free, and it lives in the repo
-# so anyone can see why it exists.
+# Render's free web services sleep after 15 idle minutes, and a sleeping service takes
+# about 50 seconds to answer its first request. Judges should never hit that, so this pings
+# the health endpoint. It is a keep-warm, not a monitor: any HTTP response counts as success,
+# including a 502 from a waking instance, because the point is the traffic.
+#
+# It runs every 10 minutes from 00:00 to 18:59 UTC (05:30 to 00:30 IST), which keeps the
+# service awake through the working day without spending the whole 750 hour monthly allowance
+# on an idle night. It never fails the job: a failed job emails the account owner, and a
+# keep-warm is not worth an inbox.
 name: keep-warm
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/10 0-18 * * *"
   workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: keep-warm
+  cancel-in-progress: false
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Ping health endpoint
+        continue-on-error: true
         run: |
-          curl -sS --max-time 30 https://tomato-ai-platform.onrender.com/health || true
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 45 https://tomato-ai-platform.onrender.com/health || true)
+            echo "attempt ${attempt}: http ${code}"
+            if [ "${code}" != "000" ]; then
+              echo "service answered, keep-warm done"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "no answer after three attempts; the request itself still woke the instance"
+          exit 0
