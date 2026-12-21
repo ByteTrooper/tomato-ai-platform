@@ -205,6 +205,31 @@ More detail: [ARCHITECTURE.md](ARCHITECTURE.md). Decisions and rejected alternat
 [docs/DECISIONS.md](docs/DECISIONS.md). Bugs hit while building: [docs/FAILURES.md](docs/FAILURES.md).
 Where AI helped: [docs/AI_USAGE.md](docs/AI_USAGE.md).
 
+## MCP server (bonus)
+
+`mcp_server/tomato_mcp.py` speaks the Model Context Protocol over stdio, so an MCP client can ask
+the platform questions in plain language. It is stdlib only: no SDK, no extra dependency.
+
+```
+TOMATO_BASE_URL=https://tomato-ai-platform.onrender.com TOMATO_API_KEY=tmt_... \
+  python mcp_server/tomato_mcp.py
+```
+
+Tools it exposes: `list_models`, `ask_gateway` (one completion through the gateway, so the client's
+question is budgeted, guarded and traced like any other caller), `team_spend` (24 hour spend,
+latency, error rate, cache hit rate, fallbacks), and `eval_report` (the audited report for a run,
+which refuses rather than print an untraceable number).
+
+Point a client at it, for example Claude Desktop:
+
+```json
+{"mcpServers": {"tomato": {"command": "python", "args": ["/absolute/path/mcp_server/tomato_mcp.py"],
+  "env": {"TOMATO_BASE_URL": "https://tomato-ai-platform.onrender.com", "TOMATO_API_KEY": "tmt_..."}}}}
+```
+
+`python mcp_server/tomato_mcp.py --selftest` runs the protocol handlers against a stub gateway,
+with no network and no key, and `tests/test_mcp.py` runs the same check as part of the suite.
+
 ## Staying awake on a free instance
 
 Render's free web services spin down after 15 idle minutes. The next request then waits for
