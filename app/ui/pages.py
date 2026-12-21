@@ -20,6 +20,14 @@ DEMO_BUDGET_INR = float(os.getenv("DEMO_BUDGET_INR", "40"))
 
 _ip_windows = defaultdict(deque)
 
+DEMO_SYSTEM = (
+    "You are answering a visitor on the landing page of Tomato, an LLM gateway that sits between "
+    "product code and model providers. It routes each request to a provider by policy, falls back "
+    "when one fails, enforces per-team budgets, caches repeated questions, redacts personal data, "
+    "and records what each request cost. Answer in two or three sentences, plainly, and stay on "
+    "the topic of this gateway or of LLM gateways generally."
+)
+
 
 def base_url():
     return os.getenv("INTERNAL_BASE_URL", "http://127.0.0.1:" + os.getenv("PORT", "8000"))
@@ -148,8 +156,9 @@ async def demo_chat(data: DemoIn, request: Request):
     async with httpx.AsyncClient(timeout=90) as client:
         r = await client.post(base_url() + "/v1/chat/completions",
                               headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-                              json={"model": "auto", "messages": [{"role": "user", "content": data.message}],
-                                    "temperature": 0.2})
+                              json={"model": "auto", "temperature": 0.2, "messages": [
+                                        {"role": "system", "content": DEMO_SYSTEM},
+                                        {"role": "user", "content": data.message}]})
     if r.status_code >= 400:
         return {"message": "The gateway refused that request."}
     payload = r.json()
