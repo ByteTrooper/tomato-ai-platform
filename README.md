@@ -43,6 +43,11 @@ uvicorn app.main:app --reload
 
 Open `/docs` for the API, `/health` for status.
 
+Nothing on the live link needs a login to try it: the landing page has a try-it box that works
+without a key, the console at `/admin` is read-only for anyone, and the refund agent at `/agent`
+takes a question and nothing else. Changing anything in the console needs an admin token, which
+is deliberately not published in this repo; `.env.example` shows where it goes.
+
 Create a team and get a key:
 
 ```bash
